@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>HD Snake Game — Final</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+ background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+ font-family:Segoe UI,Arial;
+ color:white;
+ display:flex;
+ flex-direction:column;
+ align-items:center;
+ justify-content:center;
+ min-height:100vh;
+}
+
+h1{margin-bottom:6px;color:#00c6ff}
+
+.topbar{text-align:center;margin-bottom:8px}
+
+.menu{
+ background:rgba(0,0,0,.6);
+ padding:18px;
+ border-radius:12px;
+ text-align:center;
+ margin-bottom:10px;
+}
+
+.menu button,.menu select{
+ padding:10px 16px;
+ margin:6px;
+ border:none;
+ border-radius:8px;
+ font-size:15px;
+ cursor:pointer;
+}
+
+.menu button{
+ background:#00c6ff;
+ color:black;
+ font-weight:bold;
+}
+
+.canvas-wrap{
+ position:relative;
+ border-radius:12px;
+ overflow:hidden;
+ box-shadow:0 0 40px rgba(0,0,0,.5);
+}
+
+canvas{
+ background:#081521;
+ display:block;
+ max-width:95vw;
+ height:auto;
+}
+
+.hud{
+ width:100%;
+ max-width:960px;
+ display:flex;
+ justify-content:space-between;
+ margin-top:8px;
+ background:rgba(0,0,0,.5);
+ padding:10px 20px;
+ border-radius:10px;
+}
+
+.popup{
+ display:none;
+ position:fixed;
+ top:50%;
+ left:50%;
+ transform:translate(-50%,-50%) scale(.8);
+ background:rgba(0,0,0,.95);
+ padding:30px;
+ border-radius:16px;
+ text-align:center;
+ z-index:999;
+ animation:pop .25s forwards;
+}
+
+@keyframes pop{
+ to{transform:translate(-50%,-50%) scale(1)}
+}
+
+.popup button{
+ margin-top:15px;
+ padding:10px 20px;
+ border:none;
+ border-radius:8px;
+ font-size:16px;
+ background:#ff4757;
+ color:white;
+ cursor:pointer;
+}
+
+.controls{
+ font-size:13px;
+ opacity:.8;
+ margin-top:4px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="topbar">
+<h1>HD Snake Game</h1>
+<div class="controls">Arrows = Move • Space = Pause • R = Restart</div>
+</div>
+
+<div class="menu" id="menu">
+<div>Select Difficulty</div>
+<select id="difficulty">
+<option value="140">Easy</option>
+<option value="110" selected>Medium</option>
+<option value="80">Hard</option>
+</select><br>
+<button onclick="startGame()">Start Game</button>
+</div>
+
+<div class="canvas-wrap">
+<canvas id="game" width="960" height="540"></canvas>
+</div>
+
+<div class="hud">
+<div>Score: <span id="score">0</span></div>
+<div>High Score: <span id="high">0</span></div>
+</div>
+
+<div class="popup" id="gameover">
+<h2>Game Over</h2>
+<div id="finalScore"></div>
+<button onclick="restart()">Play Again</button>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const scoreEl = document.getElementById("score");
+const highEl = document.getElementById("high");
+const difficulty = document.getElementById("difficulty");
+
+const GRID = 20;
+const COLS = canvas.width / GRID;
+const ROWS = canvas.height / GRID;
+
+const MIN_ITEMS = 3;
+const MAX_ITEMS = 7;
+
+const TYPES = [
+ {v:10,c:"#ff9f43"},
+ {v:25,c:"#ff4757"},
+ {v:50,c:"#00ff95"},
+ {v:100,c:"#ffd700"}
+];
+
+let snake, dir, nextDir, items;
+let score, speed;
+let running=false, paused=false;
+let loopTimer;
+
+let high = localStorage.snakeHigh || 0;
+highEl.textContent = high;
+
+function rand(n){ return Math.floor(Math.random()*n); }
+
+function reset(){
+ snake=[{x:10,y:10},{x:9,y:10},{x:8,y:10}];
+ dir={x:1,y:0};
+ nextDir={x:1,y:0};
+ items=[];
+ score=0;
+ spawnGuaranteed();
+ updateHUD();
+}
+
+function spawnGuaranteed(){
+ while(items.length < MIN_ITEMS) spawnItem();
+}
+
+function spawnItem(){
+ if(items.length >= MAX_ITEMS) return;
+ let p,bad;
+ do{
+  bad=false;
+  p={x:rand(COLS),y:rand(ROWS),t:rand(TYPES.length)};
+  if(snake.some(s=>s.x===p.x&&s.y===p.y)) bad=true;
+  if(items.some(i=>i.x===p.x&&i.y===p.y)) bad=true;
+ }while(bad);
+ items.push(p);
+}
+
+function update(){
+ if(!running || paused) return;
+
+ dir = nextDir;
+ const head = {x:snake[0].x+dir.x, y:snake[0].y+dir.y};
+
+ if(head.x<0||head.y<0||head.x>=COLS||head.y>=ROWS ||
+    snake.some(s=>s.x===head.x&&s.y===head.y)){
+      endGame();
+      return;
+ }
+
+ snake.unshift(head);
+
+ let ate=false;
+ for(let i=items.length-1;i>=0;i--){
+  if(items[i].x===head.x && items[i].y===head.y){
+    score += TYPES[i % TYPES.length].v;
+    items.splice(i,1);
+    ate=true;
+    if(score%200===0 && speed>60) speed -= 10;
+    spawnGuaranteed();
+    break;
+  }
+ }
+
+ if(!ate) snake.pop();
+}
+
+function draw(){
+ ctx.fillStyle="#081521";
+ ctx.fillRect(0,0,canvas.width,canvas.height);
+
+ // snake
+ snake.forEach((s,i)=>{
+  ctx.fillStyle = i ? "#00b894" : "#00c6ff";
+  ctx.fillRect(s.x*GRID,s.y*GRID,GRID-1,GRID-1);
+ });
+
+ // items
+ items.forEach(it=>{
+  ctx.fillStyle = TYPES[it.t].c;
+  ctx.beginPath();
+  ctx.arc(it.x*GRID+10,it.y*GRID+10,8,0,Math.PI*2);
+  ctx.fill();
+ });
+
+ if(paused){
+  ctx.fillStyle="rgba(0,0,0,.6)";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="white";
+  ctx.font="40px Arial";
+  ctx.textAlign="center";
+  ctx.fillText("Paused",canvas.width/2,canvas.height/2);
+ }
+
+ updateHUD();
+}
+
+function updateHUD(){
+ scoreEl.textContent = score;
+}
+
+function gameLoop(){
+ update();
+ draw();
+ loopTimer = setTimeout(gameLoop, speed);
+}
+
+function startGame(){
+ document.getElementById("menu").style.display="none";
+ clearTimeout(loopTimer);
+ speed = parseInt(difficulty.value);
+ reset();
+ running=true;
+ paused=false;
+ gameLoop();
+}
+
+function restart(){
+ document.getElementById("gameover").style.display="none";
+ clearTimeout(loopTimer);
+ reset();
+ running=true;
+ paused=false;
+ gameLoop();
+}
+
+function endGame(){
+ running=false;
+ if(score>high){
+  high = score;
+  localStorage.snakeHigh = high;
+ }
+ highEl.textContent = high;
+ document.getElementById("finalScore").innerText = "Score: " + score;
+ document.getElementById("gameover").style.display="block";
+}
+
+document.addEventListener("keydown", e=>{
+ if(e.key==="ArrowUp" && dir.y===0) nextDir={x:0,y:-1};
+ if(e.key==="ArrowDown" && dir.y===0) nextDir={x:0,y:1};
+ if(e.key==="ArrowLeft" && dir.x===0) nextDir={x:-1,y:0};
+ if(e.key==="ArrowRight" && dir.x===0) nextDir={x:1,y:0};
+ if(e.key===" ") paused=!paused;
+ if(e.key==="r"||e.key==="R") restart();
+});
+</script>
+
+</body>
+</html>
